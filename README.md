@@ -14,7 +14,9 @@ Curiosity is designed around that course context. It retrieves passages from upl
 
 A typical session takes you from a subject library to a source-backed study activity:
 
+
 <img width="1280" height="830" alt="image" src="https://github.com/user-attachments/assets/d7d8b8e1-8e04-43ad-b1c6-4c259f02ed73" />
+
 
 
 Create a subject, add PDF, Word, or PowerPoint files, choose a study mode and explanation depth, and ask about a topic. Open a cited source to inspect the supporting passage in the reader. The workspace also keeps recent conversations, course-plan progress, and flashcards due for review close at hand.
