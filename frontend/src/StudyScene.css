@@ -1,0 +1,26 @@
+.wordmark {display:inline-flex;align-items:center;gap:10px;font-size:19px;letter-spacing:.025em;white-space:nowrap}
+.study-scene {
+    position:relative;
+    overflow:hidden;
+    background:radial-gradient(ellipse at 50% 48%,#277975,transparent 58%),linear-gradient(155deg,#082f38,#0c5256 65%,#082e37);
+    display:grid;
+    place-items:center;
+    isolation:isolate;
+}
+.currents {position:absolute;bottom:-6%;width:100%;height:50%;fill:none;stroke:#7adbc7;stroke-width:1;opacity:.23}
+.cosmos {width:min(98%,78vh);aspect-ratio:10/9;position:relative;perspective:900px}
+.sky {width:100%;position:absolute;inset:0}
+.book-angle {position:absolute;width:73%;left:13.5%;top:34%;transform-style:preserve-3d}
+.floating-book {filter:drop-shadow(0 24px 16px #001e29a6)}
+.floating-book svg {display:block;width:100%;overflow:visible}
+@media(prefers-reduced-motion:no-preference) {
+    .book-angle {transform:rotateX(var(--pitch,0deg)) rotateY(var(--yaw,0deg));transition:transform .55s ease-out}
+    .floating-book {animation:levitate 6s ease-in-out infinite}
+    .orbit {transform-origin:center;animation:orbit 42s linear infinite}
+    .spark {animation:spark 4s ease-in-out infinite}
+    .currents {animation:flow 12s ease-in-out infinite alternate}
+}
+@keyframes levitate {0%,100%{transform:translateZ(24px) rotateZ(-3deg)}50%{transform:translate3d(0,-5%,36px) rotateZ(1deg)}}
+@keyframes orbit {to{transform:rotate(360deg)}}
+@keyframes spark {50%{transform:scale(.65);opacity:.6}}
+@keyframes flow {from{transform:scaleX(1.25) translateX(-9%)}to{transform:scaleX(1.25) translateX(9%) translateY(-5%)}}

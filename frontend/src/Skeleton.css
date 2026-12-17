@@ -1,0 +1,36 @@
+.placeholder, .skeleton > span {
+    display: block;
+    height: 1em;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--text) 11%, var(--surface));
+}
+@media (prefers-reduced-motion: no-preference) {
+    .placeholder, .skeleton > span {animation: skeleton-pulse 1.6s ease-in-out infinite}
+    @keyframes skeleton-pulse {50% {opacity: .52}}
+}
+.skeleton, .field-placeholder, .action-placeholder, .row-placeholder {display:grid; gap:10px}
+.skeleton.reply {width:min(55vw, 460px); padding:6px 0}
+.skeleton.reply > span, .skeleton.paper > span {height:12px}
+.skeleton.paper {align-content:start; flex:1; padding:10%; background:var(--bg); overflow:hidden}
+.skeleton.paper > span:first-child {height:24px; margin-bottom:18px}
+.skeleton.paper > span:nth-child(5) {margin-bottom:16px}
+.placeholder.avatar {width:36px; height:36px; border-radius:50%}
+.placeholder.heading {width:68%; height:36px}
+.placeholder.caption {width:48%; height:16px}
+.placeholder.description {width:82%; height:14px}
+.placeholder.control {height:42px}
+.placeholder.primary {background:var(--border-strong)}
+.placeholder.account {width:24%; max-width:148px; height:36px; border-radius:24px}
+.placeholder.subtitle {width:40%; max-width:150px; height:26px}
+.desk-placeholder .placeholder {background:#ffffff30}
+.desk-placeholder > div:first-child {flex:1}
+.desk-placeholder .heading {height:clamp(36px,5vw,66px); max-width:270px; margin:14px 0}
+.desk-placeholder .description {max-width:240px}
+.placeholder.illustration {width:32%; max-width:300px; aspect-ratio:10/7; height:auto; border-radius:50%}
+.action-placeholder {padding:15px; background:var(--surface); border:1px solid var(--border); border-radius:8px}
+.row-placeholder {margin-top:12px; border-top:1px solid var(--border); padding:14px 6px 4px}
+@media(max-width:800px) {.placeholder.illustration {display:none}}
+.auth-card[hidden] {display:none}
+.auth-screen:has(.dashboard) {padding:0; display:block}
+.greeting .placeholder.description {background:#ffffff30}
+.skeleton.intro {width:min(100%,420px); justify-items:center}

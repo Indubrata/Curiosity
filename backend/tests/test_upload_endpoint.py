@@ -62,6 +62,14 @@ class UploadEndpointTests(unittest.TestCase):
         self.upload_patch.stop()
         self.temp_dir.cleanup()
 
+    def test_upload_size_boundary(self):
+        pdf = _make_pdf_bytes("Upload boundary")
+        with patch.object(main, "MAX_UPLOAD_BYTES", len(pdf)), patch.object(main, "embed_texts", return_value=[[0.1, 0.2, 0.3]]):
+            accepted = self.client.post("/documents/upload", files={"file": ("limit.pdf", pdf, "application/pdf")})
+            rejected = self.client.post("/documents/upload", files={"file": ("too-large.pdf", pdf + b"x", "application/pdf")})
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(rejected.status_code, 413, rejected.text)
+
     def test_upload_valid_pdf_and_cleanup_on_delete(self):
         pdf_bytes = _make_pdf_bytes("Lecture 1: Retrieval-Augmented Generation.")
         with patch.object(main, "embed_texts", return_value=[[0.1, 0.2, 0.3]]) as mock_embed:
@@ -147,7 +155,7 @@ class UploadEndpointTests(unittest.TestCase):
         self.assertIn("password-protected", resp_encrypted.json()["detail"].lower())
         self.assertEqual(list(self.upload_dir.iterdir()), [])
 
-    def test_empty_chunks_or_embed_failure_cleans_up_uploaded_file(self):
+    def test_empty_chunks_cleaned_up_and_embedding_failure_uses_local_search(self):
         pdf_bytes = _make_pdf_bytes("Some extractable text.")
 
         with patch.object(main, "split_pages", return_value=[]):
@@ -163,8 +171,8 @@ class UploadEndpointTests(unittest.TestCase):
                 "/documents/upload",
                 files={"file": ("fail_embed.pdf", pdf_bytes, "application/pdf")},
             )
-        self.assertEqual(resp_embed_err.status_code, 500)
-        self.assertEqual(list(self.upload_dir.iterdir()), [])
+        self.assertEqual(resp_embed_err.status_code, 200)
+        self.assertEqual(resp_embed_err.json()["search"], "keyword")
 
     def test_cors_allows_localhost_variants(self):
         for origin in (
@@ -206,7 +214,7 @@ class UploadEndpointTests(unittest.TestCase):
 
         self.assertEqual(vectors, [[0.5, 0.6]])
         self.assertEqual(mock_call.call_count, 2)
-        mock_sleep.assert_called_once_with(1)
+        mock_sleep.assert_called_once_with(60)
 
         bad_req_err = genai_errors.APIError(400, {"error": {"message": "bad request"}})
         with (
@@ -221,6 +229,29 @@ class UploadEndpointTests(unittest.TestCase):
                 embedder.embed_texts(["chunk one"])
         self.assertEqual(mock_bad.call_count, 1)
         mock_no_sleep.assert_not_called()
+
+    def test_rate_limit_keeps_document_searchable(self):
+        from app.storage.retriever import retrieve_chunks
+        error = genai_errors.APIError(429, {"error": {"message": "private provider details"}})
+        with patch.object(main, "embed_texts", side_effect=error):
+            response = self.client.post("/documents/upload", files={"file": ("notes.pdf", _make_pdf_bytes("Lecture notes"))})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn("private provider details", response.text)
+        key = response.json()["document_id"]
+        with patch("app.storage.retriever.embed_texts", side_effect=AssertionError):
+            self.assertEqual(retrieve_chunks("lecture", selected_document_ids=[key])[0]["text"], "Lecture notes")
+            self.assertEqual(retrieve_chunks("lecture", selected_document_ids=["other"]), [])
+
+    def test_large_upload_skips_provider_and_preserves_page_ranking(self):
+        from app.storage.retriever import retrieve_chunks
+        chunks = [{"text": "ordinary" if i < 100 else "photosynthesis",
+                   "metadata": {"page": i + 1, "chunk": 0}} for i in range(101)]
+        with patch.object(main, "split_pages", return_value=chunks), patch.object(main, "embed_texts") as embed:
+            response = self.client.post("/documents/upload", files={"file": ("notes.pdf", _make_pdf_bytes("Lecture notes"))})
+        embed.assert_not_called()
+        self.assertEqual(response.status_code, 200, response.text)
+        key = response.json()["document_id"]
+        self.assertEqual(retrieve_chunks("photosynthesis", 1, [key])[0]["metadata"]["page"], 101)
 
     def test_store_chunks_batches_large_upserts(self):
         chunks = [

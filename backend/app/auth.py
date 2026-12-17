@@ -8,6 +8,8 @@ import re
 import secrets
 import sqlite3
 import time
+import smtplib
+from email.message import EmailMessage
 from contextlib import contextmanager, closing
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -27,6 +29,7 @@ def database():
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript('''
         CREATE TABLE IF NOT EXISTS attempts (client TEXT NOT NULL, at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS otps (email TEXT NOT NULL, purpose TEXT NOT NULL, digest TEXT NOT NULL, expires REAL NOT NULL, tries INTEGER NOT NULL DEFAULT 0, sent REAL NOT NULL, PRIMARY KEY(email,purpose));
         CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, password TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY REFERENCES users(id), name TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires REAL NOT NULL);
@@ -73,8 +76,12 @@ def claim(user, kind, key):
             raise HTTPException(404, "Content not found.")
 
 
-class Credentials(BaseModel):
-    user_id: str = Field(min_length=3, max_length=64)
+class Login(BaseModel):
+    user_id: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class Credentials(Login):
     password: str = Field(min_length=10, max_length=128)
 
 
@@ -84,6 +91,76 @@ class Profile(BaseModel):
 
 class Registration(Credentials, Profile):
     confirm_password: str = Field(min_length=10, max_length=128)
+    otp: str = Field(min_length=6, max_length=6)
+
+class OTPRequest(BaseModel):
+    user_id: str = Field(max_length=254)
+    purpose: str
+
+class ResetPassword(Credentials):
+    confirm_password: str
+    otp: str = Field(min_length=6, max_length=6)
+
+def email_address(value):
+    value = value.strip().lower()
+    if len(value) > 254 or not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", value):
+        raise HTTPException(400, "Enter a valid email address.")
+    return value
+
+def send_otp(email, code):
+    password = os.environ.get("SMTP_APP_PASSWORD")
+    if not password:
+        raise HTTPException(503, "Email delivery is not configured.")
+    message = EmailMessage()
+    message['Subject'] = 'Your Curiosity verification code'
+    message['From'] = 'indubratadas@gmail.com'
+    message['To'] = email
+    message.set_content(f'Your verification code is {code}. It expires in 10 minutes. Do not share it.')
+    try:
+        with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=15) as smtp:
+            smtp.login('indubratadas@gmail.com', password)
+            smtp.send_message(message)
+    except (OSError, smtplib.SMTPException):
+        raise HTTPException(503, 'Unable to send the verification code. Please try again.')
+
+@router.post('/auth/otp')
+def request_otp(body: OTPRequest, request: Request):
+    limit_auth(request)
+    email = email_address(body.user_id)
+    if body.purpose not in ('register', 'reset'):
+        raise HTTPException(400, 'Invalid verification purpose.')
+    with database() as db:
+        existing = db.execute('SELECT 1 FROM users WHERE id=?', (email,)).fetchone()
+        if body.purpose == 'register' and existing:
+            raise HTTPException(409, 'That email is already registered.')
+        previous = db.execute('SELECT sent FROM otps WHERE email=? AND purpose=?', (email, body.purpose)).fetchone()
+        if previous and previous[0] > time.time()-60:
+            raise HTTPException(429, 'Please wait a minute before requesting another code.')
+        if body.purpose == 'reset' and not existing:
+            raise HTTPException(404, 'REGISTRATION_NOT_FOUND')
+        code = f'{secrets.randbelow(1000000):06d}'
+        send_otp(email, code)
+        db.execute('INSERT OR REPLACE INTO otps VALUES (?,?,?,?,?,?)', (email, body.purpose, password_hash(code), time.time()+600, 0, time.time()))
+    return {'ok': True}
+
+def verify_otp(db, email, purpose, code):
+    row = db.execute('SELECT digest,expires,tries FROM otps WHERE email=? AND purpose=?', (email, purpose)).fetchone()
+    if not row:
+        raise HTTPException(400, "Request a new verification code for this email.")
+    if row[1] <= time.time():
+        raise HTTPException(400, "Your verification code has expired. Request a new code.")
+    locked = "Too many incorrect codes. Request a new code."
+    if row[2] >= 5:
+        raise HTTPException(429, locked)
+    valid = hmac.compare_digest(row[0], password_hash(code, row[0].split(':')[0]))
+    if valid:
+        db.execute('DELETE FROM otps WHERE email=? AND purpose=?', (email, purpose))
+    else:
+        db.execute('UPDATE otps SET tries=tries+1 WHERE email=? AND purpose=?', (email, purpose))
+        db.commit()  # Keep failed attempts even when the request raises an error.
+        if row[2] == 4:
+            raise HTTPException(429, locked)
+        raise HTTPException(400, "Incorrect verification code. Check the six digits and try again.")
 
 
 def display_name(name):
@@ -100,7 +177,7 @@ def limit_auth(request):
         db.execute("DELETE FROM attempts WHERE at<?", (now-300,))
         count = db.execute("SELECT count(*) FROM attempts WHERE client=?", (client,)).fetchone()[0]
         if count >= 20:
-            raise HTTPException(429, "Too many sign-in attempts. Try again in five minutes.")
+            raise HTTPException(429, "Too many requests. Try again in five minutes.")
         db.execute("INSERT INTO attempts VALUES (?,?)", (client, now))
 
 
@@ -116,32 +193,46 @@ def issue_session(db, user, request, response):
 @router.post("/auth/register")
 def register(body: Registration, request: Request, response: Response):
     limit_auth(request)
-    user = body.user_id.strip().lower()
-    if not re.fullmatch(r"[a-z0-9_.-]{3,64}", user):
-        raise HTTPException(400, "Use 3–64 letters, numbers, dots, underscores or hyphens for your ID.")
+    user = email_address(body.user_id)
     name = display_name(body.name)
     if body.password != body.confirm_password:
         raise HTTPException(400, "Passwords do not match.")
     hashed = password_hash(body.password)
     with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        verify_otp(db, user, 'register', body.otp)
         try:
             db.execute("INSERT INTO users VALUES (?,?)", (user, hashed))
         except sqlite3.IntegrityError:
-            raise HTTPException(409, "That registration number is already registered.")
+            raise HTTPException(409, "That email is already registered.")
         db.execute("INSERT INTO profiles VALUES (?,?)", (user, name))
         return issue_session(db, user, request, response)
 
+@router.post('/auth/reset-password')
+def reset_password(body: ResetPassword, request: Request):
+    limit_auth(request)
+    user = email_address(body.user_id)
+    if body.password != body.confirm_password:
+        raise HTTPException(400, 'Passwords do not match.')
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        verify_otp(db, user, 'reset', body.otp)
+        db.execute('UPDATE users SET password=? WHERE id=?', (password_hash(body.password), user))
+        db.execute('DELETE FROM sessions WHERE user_id=?', (user,))
+    return {'ok': True}
+
 
 @router.post("/auth/login")
-def login(body: Credentials, request: Request, response: Response):
+def login(body: Login, request: Request, response: Response):
     limit_auth(request)
-    user = body.user_id.strip().lower()
+    user = email_address(body.user_id)
     with database() as db:
         row = db.execute("SELECT password FROM users WHERE id=?", (user,)).fetchone()
         stored = row[0] if row else "00"*16 + ":" + "00"*64
         actual = password_hash(body.password, stored.split(":")[0])
         if not hmac.compare_digest(stored, actual):
-            raise HTTPException(401, "Invalid user ID or password.")
+            detail = "REGISTRATION_NOT_FOUND" if row is None else "INCORRECT_PASSWORD"
+            raise HTTPException(401, detail)
         return issue_session(db, user, request, response)
 
 

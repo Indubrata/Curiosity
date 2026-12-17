@@ -78,3 +78,35 @@ button:disabled {
         transition:background-color .42s ease,color .36s ease,border-color .42s ease;
     }
 }
+
+:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+@media(prefers-reduced-motion:no-preference) {
+    .form-intro,.greeting,.welcome-screen,.message-row:last-child,dialog[open] {
+        animation:arrive .42s cubic-bezier(.2,.7,.2,1) backwards;
+    }
+    .desk-actions button {animation:arrive .45s backwards;transition:transform .25s,box-shadow .25s,background-color .25s}
+    .desk-actions button:nth-child(2) {animation-delay:.06s}
+    .desk-actions button:nth-child(3) {animation-delay:.12s}
+    .desk-actions button:nth-child(4) {animation-delay:.18s}
+    .theme-switch svg,.auth-panel button[type=submit] svg {transition:transform .3s}
+    .theme-switch:hover svg {transform:rotate(30deg)}
+    .auth-panel button[type=submit]:hover svg {transform:translateX(5px)}
+    @media(hover:hover) {
+        .desk-actions button:enabled:hover {transform:perspective(650px) translateY(-4px) rotateX(4deg);box-shadow:0 10px 20px #082e3717}
+    }
+    @supports (animation-timeline:view()) {
+        .dashboard {scroll-timeline:--desk-scroll block}
+        .desk-lists section>button,.desk-lists .chat-row {
+            animation:arrive linear backwards;
+            animation-timeline:view();
+            animation-range:entry 0% entry 85%;
+        }
+        .greeting .cosmos {
+            animation:drift linear both;
+            animation-timeline:--desk-scroll;
+            animation-range:0px 350px;
+        }
+    }
+}
+@keyframes arrive {from{opacity:0;transform:translateY(12px)}}
+@keyframes drift {to{transform:translateY(55px) rotate(5deg)}}

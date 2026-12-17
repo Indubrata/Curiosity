@@ -5,7 +5,7 @@
 .auth-card input { padding:12px; border:1px solid #b9bdc9; border-radius:7px; font:inherit; }
 .auth-card button,.account-bar button { padding:9px 14px; border:1px solid #c4c7d1; border-radius:7px; cursor:pointer; }
 .auth-card button[type=submit],.auth-card button:not([type]) { background:var(--accent); color:var(--surface); }
-.auth-card [role=alert] { color:#a12525; }
+.auth-card [role=alert] { color:#a12525; background:#fff4f5; border:1px solid #e7b9bf; border-radius:7px; padding:10px 12px; font-size:14px; }
 
 .account-bar,.auth-heading {display:flex;align-items:center;gap:8px}
 .auth-heading {justify-content:space-between}
@@ -15,3 +15,40 @@
 @media(max-width:600px){.account-bar{gap:4px}.account-bar span{max-width:10ch}}
 button.theme-switch,.account-bar button.icon-action,.dashboard header button.theme-switch,.auth-card button.theme-switch {display:inline-grid;place-items:center;width:36px;height:36px;padding:0;border-radius:50%;flex:none;max-width:none}
 .auth-card label small {color:var(--text-secondary);font-weight:400}
+
+.sign-in {grid-template-columns:1fr 1fr;padding:0;place-items:stretch;background:var(--surface);min-height:100svh}
+.auth-art {position:relative;display:grid}
+.auth-art .wordmark {position:absolute;left:7%;top:38px;z-index:1;color:white}
+.auth-panel {position:relative;display:grid;place-items:center;padding:94px 8% 65px}
+.auth-panel>.theme-switch {position:absolute;right:7%;top:34px;color:var(--text-secondary);background:var(--surface);border:1px solid var(--border);width:42px;height:42px}
+.auth-panel .auth-card {gap:22px;border:0;box-shadow:none;padding:0;width:min(100%,400px)}
+.auth-panel .auth-heading {display:none}
+.form-intro {margin-bottom:14px}
+.form-intro h1 {font:normal clamp(40px,4vw,56px)/1.1 Georgia,serif;letter-spacing:-.045em;text-wrap:balance}
+.form-intro p {margin-top:12px;color:var(--text-secondary);line-height:1.5}
+.auth-panel label,.password-field {display:grid;gap:9px;font-size:14px;font-weight:600}
+.auth-panel input {width:100%;min-width:0;height:52px;border-radius:11px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:16px;font-weight:400}
+.auth-panel input::placeholder {color:var(--text-muted);font-size:14px}
+.auth-panel input:focus {outline:3px solid var(--accent-light);border-color:var(--accent)}
+.input-wrap {position:relative;display:flex;align-items:center;color:var(--text-muted)}
+.input-wrap>svg {position:absolute;left:16px;pointer-events:none}
+.input-wrap input {padding-left:46px}
+.password-field input {padding-right:46px}
+.input-wrap button,.auth-alternate button {background:transparent;border:none;color:var(--accent);padding:4px;font-weight:650}
+.input-wrap button {position:absolute;right:4px;display:grid;place-items:center;width:44px;height:44px;color:var(--text-secondary)}
+.auth-panel button[type=submit] {border:none;display:flex;align-items:center;justify-content:center;gap:12px;height:52px;border-radius:11px;margin-top:6px;font-weight:600}
+.auth-panel button[type=submit]:hover {background:var(--accent-hover)}
+.auth-alternate {text-align:center;color:var(--text-secondary);font-size:14px}
+.auth-alternate button:hover {text-decoration:underline}
+@media(max-width:760px) {
+    .sign-in {grid-template-columns:100%;grid-template-rows:clamp(185px,30svh,265px) 1fr}
+    .auth-art .wordmark {top:18px;left:5%;font-size:15px;gap:6px}
+    .wordmark svg {width:27px}
+    .auth-art .cosmos {width:min(70vw,34svh);margin-top:22px}
+    .auth-art .study-scene {position:absolute;inset:0}
+    .auth-panel {position:static;padding:36px 6% 44px;align-items:start}
+    .auth-panel>.theme-switch {top:16px;right:5%;background:#113f48;color:white;border-color:#ffffff50}
+    .auth-panel .auth-card {gap:18px}
+    .form-intro {margin-bottom:5px}
+    .form-intro h1 {font-size:38px}
+}

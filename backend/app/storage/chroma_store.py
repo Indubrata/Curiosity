@@ -19,7 +19,8 @@ def store_chunks(
     chunks: list,
     embeddings: list,
     document_id: str,
-    source_name: str
+    source_name: str,
+    local: bool = False
 ):
     """Store text chunks, embeddings, and metadata."""
 
@@ -44,7 +45,8 @@ def store_chunks(
             "document_id": document_id,
             "source": source_name,
             "page": page,
-            "chunk": chunk_number
+            "chunk": chunk_number,
+            "local": local
         })
 
     for start in range(0, len(ids), CHROMA_BATCH_SIZE):

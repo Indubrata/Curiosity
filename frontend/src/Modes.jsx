@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 const descriptions={
     Tutor:"Get a direct explanation with supporting passages.",
     Quiz:"Answer practice questions and reveal the reasoning.",
@@ -10,10 +11,10 @@ const descriptions={
 
 export function Modes({mode,choose,disabled}){
     return <div className="modes">
-        Mode <button type="button" disabled={disabled} popoverTarget="modeList" aria-label={"Study mode "+mode}>{mode} ⌄</button>
+        <button type="button" disabled={disabled} popoverTarget="modeList" aria-label={"Study mode "+mode}><Icon name="spark"/>{mode}<Icon name="down"/></button>
         <div popover="auto" id="modeList">
             {Object.entries(descriptions).map(([name,description])=>
-                <button key={name} type="button" onClick={e=>{
+                <button key={name} aria-pressed={mode===name} type="button" onClick={e=>{
                     e.currentTarget.parentElement.hidePopover();
                     choose(name);
                 }}>{name}<small>{description}</small></button>)}

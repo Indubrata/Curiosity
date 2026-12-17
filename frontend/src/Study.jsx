@@ -1,23 +1,15 @@
 import {useState} from "react";
-export function Plan({plan, save, choose,file,read}) {
-    const topics = plan || [];
+export function Plan({plan, save, choose,file,read,busy}) {
+    if (!file) return <div className="plan-label">Course plan</div>;
+    const topics = file.lecturePlan ? plan : [];
     const done = topics.filter(t=>t.done).length;
-    return <details className="study" open={!!file?.lines}>
-        <summary>Course plan · {topics.length ? Math.round(done*100/topics.length)+"%" : "Set up"}</summary>
-        {file && <button onClick={read}>{file.filename}</button>}
-        <p>Upload only the latest PDF. A new plan replaces the previous PDF. Edit the checklist to keep one topic per line.</p>
-        <form onSubmit={e=>{
-            e.preventDefault();
-            const names = [...new Set(e.target.elements.plan.value.split("\n").map(x=>x.trim()).filter(Boolean))];
-            save(names.map(name=>topics.find(t=>t.name===name) || {name,done:false}));
-        }}>
-            <textarea name="plan" aria-label="Syllabus" rows="5" defaultValue={file?.lines?.join("\n") ?? topics.map(t=>t.name).join("\n")} />
-            <button>Save plan</button>
-        </form>
-        {topics.length>0 && <p>{done} of {topics.length} topics completed</p>}
-        {topics.map(t=><div key={t.name}>
+    return <details className="study">
+        <summary>Course plan{topics.length > 0 && " · "+Math.round(done*100/topics.length)+"%"}</summary>
+        <button onClick={read}>{file.filename}</button>
+        <p>{topics.length ? done+" of "+topics.length+" lectures completed" : "Use + to upload a plan with a numbered lecture table."}</p>
+        {topics.map(t=><div className="lecture-row" key={t.name}>
             <input aria-label={"Complete "+t.name} type="checkbox" checked={t.done} onChange={()=>save(topics.map(x=>x===t?{...x,done:!x.done}:x))}/>
-            <button onClick={()=>choose(t.name)}>{t.name}</button>
+            <button type="button" disabled={busy} title="Explain in chat" onClick={()=>choose(t.name)}>{t.name}</button>
         </div>)}
     </details>
 }
@@ -30,7 +22,7 @@ export function Activity({message:m,open,rate,cards,now}) {
         {m.items.map((item,i)=>{
             const {front,back,relation,cite}=item;
             const source=m.sources.find(s=>s.id===cite);
-            const link=<button title={source.filename+" · "+source.page} onClick={()=>open(source)}>[{cite}]</button>;
+            const link=<button title={source.filename+" · "+source.page} onClick={()=>open(source)}>{m.lecture ? `[${cite} · p. ${source.page}]` : `[${cite}]`}</button>;
             const card=m.mode==="Flashcards";
             const saved=cards.find(c=>c.id===item.id);
             const answer=<div>{back} {link}</div>;

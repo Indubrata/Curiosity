@@ -1,16 +1,38 @@
 import os
 from dotenv import load_dotenv
-from google import genai
-from google.genai import types
+import httpx
 from app.storage.retriever import retrieve_chunks
 
 load_dotenv()
-client = genai.Client()
+MODEL_NAME = os.getenv("GROQ_GENERATION_MODEL", "openai/gpt-oss-120b")
 
-MODEL_NAME = os.getenv(
-    "GEMINI_GENERATION_MODEL",
-    "gemini-3.1-flash-lite"
-)
+
+def groq_completion(prompt, max_tokens, schema=None):
+    key = os.getenv("GROQ_API_KEY")
+    if not key:
+        raise RuntimeError("GROQ_API_KEY is not configured.")
+    payload = {
+        "model": MODEL_NAME,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.2,
+        "max_completion_tokens": max_tokens,
+    }
+    if schema:
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {"name": "study_response", "schema": schema},
+        }
+    response = httpx.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": f"Bearer {key}"},
+        json=payload, timeout=120,
+    )
+    response.raise_for_status()
+    content = response.json()["choices"][0]["message"]["content"]
+    if not content:
+        raise RuntimeError("Groq returned an empty response.")
+    return content
+
 
 def generate_answer(question: str, retrieved_chunks: list):
     """Generate an answer grounded in retrieved document passages."""
@@ -69,19 +91,7 @@ Student's question:
 {question}
 """
 
-    response = client.models.generate_content(
-        model=MODEL_NAME,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.2,
-            max_output_tokens=1500
-        )
-    )
-
-    answer = response.text
-
-    if not answer:
-        raise RuntimeError("Gemini returned an empty response.")
+    answer = groq_completion(prompt, 1500)
 
     return {
         "answer": answer,
@@ -147,22 +157,26 @@ If evidence is inadequate return sufficient=false and empty items. For each item
 Previous discussion: {json.dumps(history[-4:])}
 Topic or question: {json.dumps(question)}
 Passages: {json.dumps(passages)}"""
-    result = client.models.generate_content(model=MODEL_NAME, contents=prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json",
-            response_schema=StudyResponse, temperature=0.2, max_output_tokens=6000))
-    data = StudyResponse.model_validate_json(result.text)
-    if not data.sufficient or not data.items:
-        return insufficient
-    sources = {}
-    items = []
-    for item in data.items:
-        quote = " ".join(item.quote.split())
-        if not quote or item.source not in passages or quote not in " ".join(passages[item.source].split()):
+    for attempt in range(2):
+        result = groq_completion(prompt, 6000, StudyResponse.model_json_schema())
+        data = StudyResponse.model_validate_json(result)
+        if not data.sufficient or not data.items:
             return insufficient
-        meta = chunks[item.source-1]["metadata"]
-        key = f"S{item.source}"
-        sources[key] = dict(id=key, document_id=meta["document_id"], filename=meta["source"],
-                            page=meta["page"], excerpt=quote)
-        items.append(dict(front=item.front, back=item.back, relation=item.relation, cite=key))
+        sources = {}
+        items = []
+        for item in data.items:
+            quote = " ".join(item.quote.split())
+            if not quote or item.source not in passages or quote not in " ".join(passages[item.source].split()):
+                continue
+            meta = chunks[item.source-1]["metadata"]
+            key = f"S{item.source}"
+            sources[key] = dict(id=key, document_id=meta["document_id"], filename=meta["source"],
+                                page=meta["page"], excerpt=quote)
+            items.append(dict(front=item.front, back=item.back, relation=item.relation, cite=key))
+        if items:
+            break
+        prompt += "\nYour previous quotations could not be verified. Copy short exact quotations from the numbered passages."
+    if not items:
+        raise ValueError("The answer could not be verified against the source passages.")
     return dict(items=items, sources=list(sources.values()),
                 answer="\n\n".join(f"{i['front']} {i['back']} [{i['cite']}]" for i in items))

@@ -1,11 +1,14 @@
+import UploadErrors from "./UploadErrors";
+import {uploadFailure} from "./uploadFailure";
+import {DocumentFrame, Skeleton} from "./Skeleton";
 import ChatRow from "./ChatRow";
 import {chatTitle, distinctTitle} from "./chatTitle";
 import Icon from "./Icon";
 import Home from "./Home";
 import {Modes} from "./Modes";
-import {deletePlan,uploadPlan} from "./api";
+import {api,deletePlan,uploadPlan} from "./api";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -17,11 +20,22 @@ import {
 } from "./api";
 
 import "./App.css";
+import "./Workspace.css";
+import {Book, Wordmark} from "./StudyScene";
 import {Activity,Plan} from "./Study";
 
 import {useSaved} from "./useSaved";
 
+function lectureChecklist(lines, previous = []) {
+    const completed = new Set(previous.filter(t => t.done).map(t => t.name));
+    return lines.map(name => ({name, done: completed.has(name) || completed.has(name.replace(/^L\d+ · /, ""))}));
+}
+
 function App({accountControls}) {
+    const [mobileView, setMobileView] = useState("chat");
+    const sourcePicker = useRef(null);
+    const [draggingFile, setDraggingFile] = useState(false);
+    const questionInput = useRef(null);
     const [home, setHome] = useState(true);
     const [documents, setDocuments] = useState([]);
 
@@ -32,9 +46,30 @@ function App({accountControls}) {
 
     const [question, setQuestion] = useState("");
     const [messages, setMessages] = useState([]);
+    const [activeMessage, setActiveMessage] = useState(null);
+    const [editingMessage, setEditingMessage] = useState(null);
+    const [editedText, setEditedText] = useState("");
+    const holdTimer = useRef(null);
+    const touchStart = useRef(null);
+    useEffect(() => () => clearTimeout(holdTimer.current), []);
+
+    useEffect(() => {
+        if (activeMessage === null) return;
+        function dismiss(event) {
+            if (!event.target.closest(".message-actions")) setActiveMessage(null);
+        }
+        document.addEventListener("pointerdown", dismiss, true);
+        return () => document.removeEventListener("pointerdown", dismiss, true);
+    }, [activeMessage]);
+
+    function cancelHold() {
+        clearTimeout(holdTimer.current);
+        touchStart.current = null;
+    }
     const [asking, setAsking] = useState(false);
 
     const [error, setError] = useState("");
+    const [uploadErrors, setUploadErrors] = useState([]);
 
     const [mode,setMode]=useState("Tutor");
     const [level,setLevel]=useState("Intermediate");
@@ -54,6 +89,7 @@ function App({accountControls}) {
             ? prev.map(t=>t.tabId===id?tab:t)
             : [...prev,tab]);
         setViewer(id);
+        if (window.matchMedia("(max-width:800px)").matches) setMobileView("sources");
     }
     function closeTab(id){
         const index=tabs.findIndex(t=>t.tabId===id);
@@ -65,7 +101,7 @@ function App({accountControls}) {
         const title=(panels[key]?"Show ":"Hide ")+name;
         return <button className="panel-toggle" title={title} aria-label={title}
             aria-expanded={!panels[key]} onClick={()=>setPanels({...panels,[key]:!panels[key]})}>
-            {side==="left"?"RAG-SLCM":"Sources"}
+            <Icon name={side}/>
         </button>;
     }
     function divider(side){
@@ -110,17 +146,39 @@ function App({accountControls}) {
     const [planFiles,setPlanFiles]=useSaved("planFiles",{});
     const planFile=Object.hasOwn(planFiles,folder)?planFiles[folder]:null;
     const [menu,setMenu]=useState(null);
+    // Re-read older uploads once, including plans saved before lecture extraction.
+    useEffect(() => {
+        const pending = Object.entries(planFiles).filter(([, file]) => !file.lecturePlan);
+        if (!pending.length) return;
+        let cancelled = false;
+        Promise.allSettled(pending.map(([, file]) => api.get("/course-plans/"+file.id+"/lectures")))
+            .then(results => {
+                if (cancelled) return;
+                results.forEach((result, index) => {
+                    const [subject, file] = pending[index];
+                    if (result.status !== "fulfilled" || !Array.isArray(result.value.data?.lines)) return;
+                    const lines = result.value.data.lines;
+                    setPlans(prev => ({...prev, [subject]: lectureChecklist(lines, prev[subject])}));
+                    setPlanFiles(prev => ({...prev, [subject]: {id:file.id, filename:file.filename,
+                        version:file.version, lecturePlan:true}}));
+                });
+            });
+        return () => { cancelled = true; };
+    }, [planFiles, setPlans, setPlanFiles]);
+
     async function replacePlan(file){
         if(!file || uploading) return;
-        if(!window.confirm("Upload only the latest course plan for "+label(folder)+". "+(planFile?"This replaces the previous PDF. ":"")+"Review the extracted lines before saving your checklist.")) return;
+        if(planFile && !window.confirm("Replace the course plan for "+label(folder)+"? Progress on matching lectures will be kept.")) return;
+        setError("");
         setUploading(true);
         report("Reading course plan…");
         try{
             const id=planFile?.id || crypto.randomUUID();
             const lines=await uploadPlan(id,file);
             closeTab(id);
-            setPlanFiles(prev=>({...prev,[folder]:{id,filename:file.name,lines,version:Date.now()}}));
-        }catch(err){setError(err.response?.data?.detail || "Could not upload course plan.")}
+            setPlans(prev=>({...prev,[folder]:lectureChecklist(lines,prev[folder])}));
+            setPlanFiles(prev=>({...prev,[folder]:{id,filename:file.name,lecturePlan:true,version:Date.now()}}));
+        }catch(err){setMobileView("chat"); setError(err.response?.data?.detail || "Could not upload course plan.")}
         finally{setUploading(false)}
     }
     const due=cards.filter(c=>c.folder===folder && c.due<=now);
@@ -227,7 +285,7 @@ function App({accountControls}) {
         if (!files.length || uploading) return;
         setUploading(true);
         setError("");
-        const failures=[];
+        setUploadErrors([]);
         for(const file of files){
           try {
             report("Uploading…");
@@ -245,10 +303,10 @@ function App({accountControls}) {
             ]);
 
           } catch(err) {
-              failures.push(file.name+": "+(err.response?.data?.detail || "Upload failed"));
+              setMobileView("chat");
+              setUploadErrors(previous => [...previous, uploadFailure(file, err)]);
           }
         }
-        setError(failures.join(" · "));
         setUploading(false);
     }
 
@@ -276,6 +334,7 @@ function App({accountControls}) {
             );
 
         } catch (err) {
+            setMobileView("chat");
             setError(
                 err.response?.data?.detail || "Could not delete document."
             );
@@ -290,7 +349,35 @@ function App({accountControls}) {
         send(question.trim(),mode,session,messages);
     }
 
-    async function send(currentQuestion,mode,session,messages) {
+    const messageList = useRef(null);
+    const scrollToReply = useRef(false);
+    useEffect(() => {
+        const list = messageList.current;
+        if (!home && list) {
+            list.scrollTo({top:list.scrollHeight, behavior:"instant"});
+        }
+    }, [session, home]);
+    useEffect(() => {
+        if (!scrollToReply.current) return;
+        scrollToReply.current = false;
+        messageList.current?.lastElementChild?.scrollIntoView({block:"start"});
+    }, [messages]);
+
+    function explainLecture(name) {
+        if (asking || loadingDocuments || uploading || deletingId) return;
+        if (!selectedDocumentIds.length) {
+            setMobileView("chat");
+            setError("Add study materials to this subject before opening a lecture.");
+            return;
+        }
+        setMode("Tutor");
+        setEditingMessage(null);
+        setActiveMessage(null);
+        setMobileView("chat");
+        send("Explain "+name, "Tutor", session, messages, {lecture: name});
+    }
+
+    async function send(currentQuestion,mode,session,messages,{restoreMessages, lecture} = {}) {
         if (!currentQuestion || asking) return;
 
         if (selectedDocumentIds.length === 0) {
@@ -300,23 +387,25 @@ function App({accountControls}) {
 
         setError("");
 
+        scrollToReply.current = true;
         setMessages([
             ...messages,
             { role: "user", content: currentQuestion },
         ]);
 
-        setQuestion("");
+        if (!lecture) setQuestion("");
         setAsking(true);
         expand(prev=>[...new Set([...prev,folder])]);
 
         try {
-            const result = await askQuestion(
-                currentQuestion,
-                selectedDocumentIds,mode,level,messages.slice(-4).map(m=>m.role+": "+m.content.slice(0,1200))
-            );
+            // Keep the lecture in this chat, but search only for its topic.
+            const topic = lecture?.replace(/^L\d+ · /, "");
+            const history = lecture ? [] : messages.slice(-4).map(m=>m.role+": "+m.content.slice(0,1200));
+            const result = await askQuestion(topic || currentQuestion, selectedDocumentIds, mode, level, history);
             const items=result.items?.map(item=>({...item,id:crypto.randomUUID()}));
             const updated=[...messages,{role:"user",content:currentQuestion},
-                {role:"assistant",content:result.answer,items,mode,level,sources:result.sources,insufficient:result.insufficient}];
+                {role:"assistant",content:result.answer,items,mode,level,lecture,sources:result.sources,insufficient:result.insufficient}];
+            scrollToReply.current = true;
             setMessages(updated);
             save(previous => {
                 const chat = {id:session, folder, level, mode, ids:selectedDocumentIds, messages:updated};
@@ -327,6 +416,7 @@ function App({accountControls}) {
             });
             if(mode==="Flashcards" && items) setCards(prev=>[...prev,...items.map(item=>({...item,folder,due:0,source:result.sources.find(s=>s.id===item.cite)}))]);
         } catch (err) {
+            if (restoreMessages) setMessages(restoreMessages);
             setError(
                 err.response?.data?.detail || "Could not generate an answer."
             );
@@ -342,7 +432,11 @@ function App({accountControls}) {
     }
 
     function startNewChat() {
+        cancelHold();
+        setActiveMessage(null);
+        setEditingMessage(null);
         if (asking) return;
+        setMobileView("chat");
 
         setSession(crypto.randomUUID());
         open(null);
@@ -352,6 +446,7 @@ function App({accountControls}) {
     }
 
     function enter(name, chat) {
+        setMobileView("chat");
         if (name !== folder || chat?.id !== session) switchFolder(name, chat);
         setHome(false);
     }
@@ -364,6 +459,7 @@ function App({accountControls}) {
         requestAnimationFrame(() => {
             if (action === "Quiz") document.getElementById("portion").showModal();
             if (action === "review") {
+                setMobileView("sources");
                 const review = document.getElementById("reviews");
                 review.open = true;
                 review.scrollIntoView();
@@ -371,6 +467,21 @@ function App({accountControls}) {
         });
     }
 
+    function chooseMode(next) {
+        if (["Quiz","Flashcards"].includes(next)) {
+            setActivity(next);
+            document.getElementById("portion").showModal();
+        } else if (next !== mode) {
+            startNewChat();
+            setMode(next);
+        }
+    }
+    function showSourceMenu(event, doc) {
+        event.preventDefault();
+        const rect = event.currentTarget.getBoundingClientRect();
+        setMenu({doc, x:event.clientX || rect.right, y:event.clientY || rect.bottom});
+        document.getElementById("sourceMenu").showPopover();
+    }
     const activeTitle = chatTitle(sessions.find(item => item.id === session) || {messages,mode});
     return <>
             <dialog id="createSubject">
@@ -395,28 +506,30 @@ function App({accountControls}) {
                     <button>Create subject</button>
                 </form>
             </dialog>
-        {home && <Home {...{folders, label, documents, owner, sessions, plans, cards, now, enter, launch, deleteChat, error}}
-            accountControls={accountControls} addSubject={()=>document.getElementById("createSubject").showModal()} current={folder} loading={loadingDocuments}
+        {home && <Home {...{folders, label, documents, owner, sessions, plans, planFiles, cards, now, enter, launch, deleteChat, error, uploadErrors}}
+            dismissUploadErrors={()=>setUploadErrors([])} accountControls={accountControls} addSubject={()=>document.getElementById("createSubject").showModal()} current={folder} loading={loadingDocuments}
             upload={(files,name)=>{launch("upload",name); handleUpload(files,name)}} />}
         <div hidden={home}>
-        <div inert={removing} aria-busy={removing} className={"app-layout"+(viewer?" reading":"")+(panels.leftHidden?" hide-left":"")+(panels.rightHidden?" hide-right":"")}
+        <div data-view={mobileView} inert={removing} aria-busy={removing} className={"app-layout"+(viewer?" reading":"")+(panels.leftHidden?" hide-left":"")+(panels.rightHidden?" hide-right":"")}
             style={{"--left-size":panels.left?panels.left+"px":undefined,
                     "--right-size":viewer?(panels.reader?panels.reader+"px":"39vw"):panels.right?panels.right+"px":undefined}}>
 
+            <button className="home-link workspace-home" title="Home" aria-label="Home" disabled={asking||uploading||removing||!!deletingId} onClick={()=>setHome(true)}><Icon name="home"/></button>
+            <nav className="workspace-nav" aria-label="Workspace">
+                {["subjects","chat","sources"].map(view=><button key={view} aria-pressed={mobileView===view}
+                    onClick={()=>setMobileView(view)}><Icon name={view==="subjects"?"folder":view==="chat"?"chat":"book"}/>{view[0].toUpperCase()+view.slice(1)}</button>)}
+            </nav>
             {/* Sidebar */}
             <aside className="sidebar">
 
-                <div className="brand">
-                    <div className="brand-icon">R</div>
-                    <div>
-                        {panelButton("left","subjects")}
-
-                    </div>
-                </div>
-
+                <div className="brand"><Wordmark/>{panelButton("left","subjects")}</div>
                 <fieldset className="study tools" disabled={asking||uploading||loadingDocuments}>
+                    <button className="new-chat" onClick={()=>{
+                        switchFolder(folder);
+                        requestAnimationFrame(()=>questionInput.current?.focus());
+                    }}><Icon name="plus"/>New chat</button>
                     <div className="subjectRow"><strong>Subjects</strong>
-                        <button className="hoverAction" aria-label="Add subject" onClick={()=>document.getElementById("createSubject").showModal()}>+</button>
+                        <button className="add-subject" title="Add subject" aria-label="Add subject" onClick={()=>document.getElementById("createSubject").showModal()}><Icon name="plus"/></button>
                     </div>
                     {folders.map(name=>{
                         const shown=expanded.includes(name);
@@ -433,58 +546,88 @@ function App({accountControls}) {
                                         setSubjectMenu({id:name,x:e.clientX,y:e.clientY});
                                         document.getElementById("subjectMenu").showPopover();
                                     }}>
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M2 19V5h8l3 3h8v3M2 19l4-8h17l-4 8Z"/></svg>
+                                    <Icon name="folder"/>
                                     <span title={label(name)}>{label(name)}</span>
                                 </button>
-                                <button className="hoverAction" aria-label={"New chat in "+label(name)} title={"New chat in "+label(name)} onClick={()=>switchFolder(name)}>＋</button>
+                                <button className="hoverAction" aria-label={"New chat in "+label(name)} title={"New chat in "+label(name)} onClick={()=>switchFolder(name)}><Icon name="plus"/></button>
                                 <button className="hoverAction" title={"Rename "+label(name)} aria-label={"Rename "+label(name)}
-                                    onClick={()=>setEditing(name)}>✎</button>
+                                    onClick={()=>setEditing(name)}><Icon name="edit"/></button>
                             </div>
                             {shown && sessions.filter(c=>c.folder===name).map(c=><ChatRow key={c.id} chat={c} current={session===c.id} open={()=>switchFolder(name,c)} remove={deleteChat}/>)}
                         </section>
                     })}
                 </fieldset>
+                <svg className="sidebar-waves" aria-hidden="true" viewBox="0 0 300 170" preserveAspectRatio="none">
+                    {Array.from({length:20},(_,i)=><path key={i} d={`M-20 ${30+i*6} C120 ${230-i*4} 170 ${-30+i*7} 320 ${70+i*6}`}/>)}
+                </svg>
             </aside>
 
             {/* Main workspace */}
             <main className="main-workspace">
 
                 <div className="divider-anchor">{divider("left")}{divider("right")}</div>
-                    <button className="home-link" title="Home" aria-label="Home" disabled={asking||uploading||removing||!!deletingId} onClick={()=>setHome(true)}><Icon name="home"/></button>
                 <header className="topbar">
 
-                    <div className="ribbon-start">{panels.leftHidden && panelButton("left","subjects")}</div>
-                    <span className="ribbon-title" title={activeTitle}>{activeTitle}</span>
+                    <div className="ribbon-start">
+                        {panels.leftHidden && panelButton("left","subjects")}
+                    </div>
+                    <div className="ribbon-title">
+                        <small title={label(folder)}>{label(folder)}</small>
+                        <strong title={activeTitle}>{activeTitle}</strong>
+                    </div>
                     <div className="ribbon-end">{panels.rightHidden && panelButton("right","sources")}{accountControls}</div>
                 </header>
                 <section className="chat-container">
 
                     {/* Messages */}
-                    <div className="messages">
+                    <div className="messages" ref={messageList}>
 
                         {messages.length === 0 && (
                             <div className="welcome-screen">
-                                <svg aria-hidden="true" width="104" height="72" viewBox="0 0 104 72" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-                                    <path fill="#dce5d9" d="M5 16h94v47H5z"/>
-                                    <path fill="#fffdf7" d="M52 60Q35 49 11 56V9Q35 2 52 13Q69 2 93 9V56Q69 49 52 60Z"/>
-                                    <path d="M52 13v47M19 20q13-3 25 2M19 28q13-3 25 2M19 36q13-3 20 0M60 22q12-5 25-2M60 30q12-5 25-2"/>
-                                    <path fill="#bc562e" stroke="none" d="M72 6h8v36l-4-4-4 4z"/>
-                                </svg>
-                                <h2>{selectedDocumentIds.length ? "Ask about your reading" : "Study from your sources"}</h2>
-                                <p>{loadingDocuments ? "Loading your library…" : !library.length
-                                    ? "Upload a PDF, Word document or slide deck to ask questions and see the passages behind each answer."
-                                    : !selectedDocumentIds.length ? "Select a source in your library to begin."
-                                    : "Ask for an explanation, a summary, or a comparison of key ideas."}</p>
+                                <div className="workspace-book" aria-hidden="true"><Book/></div>
+                                <h2>{library.length ? "What shall we study?" : "Add your first source"}</h2>
+                                {loadingDocuments ? <Skeleton className="intro" label="Loading library"/> :
+                                    <p>{library.length ? <>Ask about {library.length===1?"your source":`your ${library.length} sources`} in <strong>{label(folder)}</strong>.</> :
+                                        "Upload a PDF, Word document or slide deck to start studying."}</p>}
+                                {!loadingDocuments && !library.length &&
+                                    <button className="first-upload" disabled={uploading} onClick={()=>sourcePicker.current.click()}>
+                                        <Icon name="upload"/>Upload material
+                                    </button>}
                             </div>
                         )}
 
                         {messages.map((message, index) => (
                             <div
                                 key={session+index}
-                                className={`message-row ${message.role}`}
+                                className={`message-row ${message.role} ${activeMessage === index ? "actions-visible" : ""}`}
                             >
-                                <div className="message-body" role="group" aria-label={message.role === "user" ? "Your message" : "Assistant reply"}>
-                                    {message.items ? <Activity now={now} message={message} open={open} rate={rate} cards={cards}/> :
+                                <div className="message-body" role="group" aria-label={message.role === "user" ? "Your message" : "Assistant reply"}
+                                onPointerDown={e => {
+                                    if (message.role !== "user" || e.pointerType !== "touch" || editingMessage === index || e.target.closest("button, a")) return;
+                                    cancelHold();
+                                    touchStart.current = {x:e.clientX, y:e.clientY};
+                                    holdTimer.current = setTimeout(() => { setActiveMessage(index); touchStart.current = null; }, 500);
+                                }}
+                                onPointerMove={e => {
+                                    if (touchStart.current && Math.hypot(e.clientX-touchStart.current.x, e.clientY-touchStart.current.y) > 10) cancelHold();
+                                }}
+                                onPointerUp={cancelHold}
+                                onPointerCancel={cancelHold}
+                                onContextMenu={e => {
+                                    if (message.role === "user" && editingMessage !== index && (touchStart.current || activeMessage === index)) {
+                                        e.preventDefault();
+                                    }
+                                }}>
+                                    {editingMessage === index ? <form className="message-edit" onSubmit={e => {
+                                        e.preventDefault();
+                                        if (!editedText.trim() || asking) return;
+                                        setEditingMessage(null); setActiveMessage(null);
+                                        send(editedText.trim(), mode, session, messages.slice(0, index), {restoreMessages:messages});
+                                    }}>
+                                        <textarea aria-label="Edit your message" value={editedText} onChange={e => setEditedText(e.target.value)} autoFocus />
+                                        <small>Resending removes the later messages in this chat.</small>
+                                        <div><button type="button" onClick={() => setEditingMessage(null)}>Cancel</button><button type="submit" disabled={asking || !editedText.trim()}>Send</button></div>
+                                    </form> : message.items ? <Activity now={now} message={message} open={open} rate={rate} cards={cards}/> :
                                     <div className="markdown-content">
                                         {message.insufficient && <strong>Insufficient evidence</strong>}
                                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -492,10 +635,18 @@ function App({accountControls}) {
                                         </ReactMarkdown>
                                     </div>}
 
+                                    {message.role === "user" && editingMessage !== index && <div className="message-actions" aria-label="Message actions">
+                                        <button type="button" aria-label="Edit message" title="Edit" disabled={asking} onClick={() => {setEditedText(message.content); setEditingMessage(index); setActiveMessage(null);}}><Icon name="edit"/></button>
+                                        <button type="button" aria-label="Copy message" title="Copy" onClick={async () => {
+                                            try {await navigator.clipboard.writeText(message.content); setActiveMessage(null);}
+                                            catch {setError("Could not copy the message. Please try again.");}
+                                        }}><Icon name="copy"/></button>
+                                    </div>}
+
                                     {message.sources?.length > 0 && (
                                         <details className="sources-panel">
                                             <summary>
-                                                Sources · {message.sources.length} passages
+                                                Sources · {message.sources.length} {message.sources.length===1?"passage":"passages"}
                                             </summary>
 
                                             <div className="sources-list">
@@ -536,26 +687,27 @@ function App({accountControls}) {
                         {asking && (
                             <div className="message-row assistant">
                                 <div className="message-body">
-                                    <p className="thinking-indicator">
-                                        Finding relevant passages and generating an answer...
-                                    </p>
+                                    <Skeleton className="reply" label={"Generating " + mode + " response"}/>
                                 </div>
                             </div>
                         )}
 
                     </div>
 
+                    {uploading && <div className="upload-stage" role="status">{stage}</div>}
+                    <UploadErrors failures={uploadErrors} dismiss={()=>setUploadErrors([])}/>
+
                     {/* Error display */}
                     {error && (
-                        <div className="error-message">
+                        <div className="error-message" role="alert">
                             {error}
-                            <button onClick={() => setError("")}>×</button>
+                            <button aria-label="Dismiss error" onClick={() => setError("")}>×</button>
                         </div>
                     )}
 
                     {/* Question input */}
                     <form className="chat-input-area" onSubmit={handleAsk}>
-                        <textarea aria-label="Question"
+                        <textarea ref={questionInput} aria-label="Question"
                             value={question}
                             onChange={(event) => setQuestion(event.target.value)}
                             onKeyDown={(event) => {
@@ -573,16 +725,8 @@ function App({accountControls}) {
                         />
 
                         <div className="input-bottom">
-                        <Modes mode={mode} disabled={asking} choose={next=>{
-                            if(["Quiz","Flashcards"].includes(next)){
-                                setActivity(next);
-                                document.getElementById("portion").showModal();
-                            } else if (next !== mode) {
-                                startNewChat();
-                                setMode(next);
-                            }
-                        }}/>
-                        <label>Explanation depth
+                        <Modes mode={mode} disabled={asking} choose={chooseMode}/>
+                        <label className="depth" title="Explanation depth"><Icon name="depth"/>
                         <select aria-label="Explanation depth" value={level} disabled={asking} onChange={e=>setLevel(e.target.value)}>
                             {["Beginner","Intermediate","Advanced"].map(l=><option key={l}>{l}</option>)}
                         </select></label>
@@ -598,7 +742,15 @@ function App({accountControls}) {
                             </button>
                         </div>
                     </form>
-
+                    {!messages.length && library.length>0 && mode==="Tutor" &&
+                        <div className="prompts">
+                            <button disabled={!!question.trim()} onClick={()=>{
+                                setQuestion("Summarize the key ideas from my sources.");
+                                questionInput.current.focus();
+                            }}><Icon name="file"/>Summarize</button>
+                            <button onClick={()=>chooseMode("Quiz")}><Icon name="quiz"/>Quiz me</button>
+                            <button onClick={()=>chooseMode("Flashcards")}><Icon name="cards"/>Flashcards</button>
+                        </div>}
                 </section>
 
             </main>
@@ -658,6 +810,10 @@ function App({accountControls}) {
                         open({...menu.doc,page:1});
                     }}>Read source</button>
                     <button aria-expanded={!!menu.moving} onClick={()=>setMenu({...menu,moving:!menu.moving})}>Move to</button>
+                    <button className="remove-file" disabled={!!deletingId||asking} onClick={()=>{
+                        document.getElementById("sourceMenu").hidePopover();
+                        handleDelete(menu.doc.document_id);
+                    }}>Delete source</button>
                     {menu.moving && <div className="destinations">
                         {folders.filter(f=>f!==folder).map(f=>
                             <button key={f} disabled={asking} onClick={()=>{
@@ -670,9 +826,10 @@ function App({accountControls}) {
                 </>}
             </div>
             <aside className={viewer?"sources reader":"sources"}>
-                <div className="source-title">{panelButton("right","sources")}
-                    <label className="add-file" title="Add sources">+<input type="file" multiple accept=".pdf,.docx,.pptx" aria-label="Add sources" disabled={uploading||asking} onChange={e=>{handleUpload([...e.target.files],folder);e.target.value=""}}/></label>
+                <div className="source-title">
+                    <Icon name="book"/><strong>Sources</strong><span>{library.length}</span>{panelButton("right","sources")}
                 </div>
+                <input hidden ref={sourcePicker} type="file" multiple accept=".pdf,.docx,.pptx" aria-label="Add sources" disabled={uploading||asking} onChange={e=>{handleUpload([...e.target.files],folder);e.target.value=""}}/>
                 {tabs.length>0 && <nav className="pdf-tabs" aria-label="Open sources">
                     <button aria-pressed={!viewer} onClick={()=>setViewer(null)}>All sources</button>
                     {tabs.map(t=><div key={t.tabId}>
@@ -684,32 +841,45 @@ function App({accountControls}) {
                 </nav>}
                 {uploading && <small>{stage}</small>}
                 <div hidden={!!viewer}>
-                <p>{label(folder)}</p>
-                {library.map(d=><div className="pdfRow" key={d.document_id}>
-                    <button onContextMenu={e=>{
+                <button className={"upload-source"+(draggingFile?" dragging":"")} disabled={uploading||asking}
+                    onClick={()=>sourcePicker.current.click()}
+                    onDragOver={e=>{e.preventDefault(); setDraggingFile(true)}}
+                    onDragLeave={()=>setDraggingFile(false)}
+                    onDrop={e=>{
                         e.preventDefault();
-                        setMenu({doc:d,x:e.clientX,y:e.clientY});
-                        document.getElementById("sourceMenu").showPopover();
-                    }} title={d.filename} onClick={()=>open({...d,page:1})}><small>{d.filename.split(".").pop().toUpperCase()}</small> {d.filename}</button>
-                    <button className="delete-source" title={"Delete "+d.filename} aria-label={"Delete "+d.filename} disabled={!!deletingId||asking} onClick={()=>handleDelete(d.document_id)}><Icon name="bin"/></button>
+                        setDraggingFile(false);
+                        if (!uploading && !asking) handleUpload([...e.dataTransfer.files],folder);
+                    }}>
+                    <Icon name="upload"/>{draggingFile?"Drop files here":"Add sources"}
+                </button>
+                {!viewer && (loadingDocuments || uploading) && <Skeleton label="Loading sources" widths={loadingDocuments ? ["91%", "77%", "83%"] : ["84%"]}/>}
+                {library.map(d=><div className="pdfRow" key={d.document_id}>
+                    <button onContextMenu={e=>showSourceMenu(e,d)} title={d.filename} onClick={()=>open({...d,page:1})}>
+                        <span className="file-icon" data-format={d.filename.split(".").pop().toLowerCase()}><Icon name="file"/></span>
+                        <span className="file-info"><strong>{d.filename}</strong><small>{d.filename.split(".").pop().toUpperCase()}{d.pages ? ` · ${d.pages} ${d.pages===1?"page":"pages"}` : ""}</small></span>
+                    </button>
+                    <button className="source-options" title="Source options" aria-label={"Options for "+d.filename} onClick={e=>showSourceMenu(e,d)}><Icon name="more"/></button>
                 </div>)}
-<div className="study">                    <hr/>
-                    <div className="plan-wrap">
-                    <label className="add-file" title="Upload only your latest plan. A new PDF replaces the old one.">+
+                {!library.length && !loadingDocuments && !uploading && <p className="empty-files">Your uploaded files will appear here.</p>}
+                <div className="study">
+                    <hr/>
+                    <h3>Study tools</h3>
+                    <div className="plan-wrap"><Icon name="quiz"/>
+                    <label className="add-file" title={planFile ? "Replace course plan" : "Upload course plan"}><Icon name="plus"/>
                         <input type="file" accept=".pdf" aria-label="Upload course plan" disabled={uploading} onChange={e=>{replacePlan(e.target.files[0]);e.target.value=""}}/>
                     </label>
-                    <Plan key={folder+planFile?.version} file={planFile} read={()=>open({...planFile,page:1,plan:true})} plan={Object.hasOwn(plans,folder)?plans[folder]:[]} save={topics=>{
-                        setPlans({...plans,[folder]:topics});
-                        if(planFile)setPlanFiles({...planFiles,[folder]:{...planFile,lines:null}});
-                    }} choose={setQuestion}/>
+                    <Plan key={folder+planFile?.version} file={planFile} read={()=>open({...planFile,page:1,plan:true})}
+                        plan={Object.hasOwn(plans,folder)?plans[folder]:[]}
+                        save={topics=>setPlans(prev=>({...prev,[folder]:topics}))} choose={explainLecture} busy={asking || loadingDocuments || uploading || !!deletingId}/>
                     </div>
-                    <details id="reviews"><summary>Review · {due.length} due</summary>
+                    <details id="reviews"><summary><Icon name="cards"/>Flashcards <span>{due.length} due</span></summary>
+                        {!cards.some(c=>c.folder===folder) && <p>Create flashcards in chat to review them here.</p>}
                         {due.map(c=><Activity now={now} key={c.id} cards={cards} rate={rate} open={open} message={{items:[c],sources:[c.source],mode:"Flashcards"}}/>)}
                         {cards.filter(c=>c.folder===folder && c.due>now).sort((a,b)=>a.due-b.due).slice(0,1).map(c=><p key={c.id}>Next review {new Date(c.due).toLocaleString()}</p>)}
                     </details>
 </div>
                 </div>
-                {tabs.map(t=><iframe key={t.tabId+":"+t.page} hidden={viewer!==t.tabId}
+                {tabs.map(t=><DocumentFrame key={t.tabId+":"+t.page} active={viewer===t.tabId}
                     title={t.filename} src={t.plan?"/api/course-plans/"+t.id+"?v="+t.version:
                     "/api/documents/"+t.document_id+"/pdf#page="+t.page}/>)}
             </aside>

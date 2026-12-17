@@ -698,18 +698,6 @@
    THINKING / ERROR STATES
 ======================================== */
 
-.thinking-indicator {
-    color: var(--text-muted);
-    font-size: 12px;
-    animation: pulse 1.5s infinite;
-}
-
-@keyframes pulse {
-    50% {
-        opacity: 0.45;
-    }
-}
-
 .error-message {
     display: flex;
     align-items: center;
@@ -725,7 +713,9 @@
     background: #fff4f5;
     color: #b7485c;
 
-    font-size: 11px;
+    font-size: 13px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
 }
 
 .error-message button {
@@ -877,7 +867,7 @@ dialog button:last-child {background:var(--accent);color:white}
 .app-layout,.app-layout.reading {display:flex;flex-direction:column}
 .sidebar,.sources {display:block;position:static;height:auto;width:100%;padding:12px}
 .sources {order:-1;border-bottom:1px solid var(--border)}
-.sidebar {order:-2}
+.sidebar {order:-2;max-height:30svh;overflow-y:auto}
 .reader {position:fixed;inset:auto 0 0;height:48dvh}
 .reading .main-workspace {padding-bottom:48dvh}
 }
@@ -913,9 +903,10 @@ dialog button:last-child {background:var(--accent);color:white}
 .add-file:hover,.add-file:focus-within {background:var(--accent-light)}
 .plan-wrap {position:relative}
 .plan-wrap summary {padding-right:28px}
-.plan-wrap .add-file {position:absolute;right:0;top:3px;opacity:0}
-.plan-wrap:hover .add-file,.plan-wrap:focus-within .add-file {opacity:1}
-@media(hover:none){.plan-wrap .add-file {opacity:1}}
+.plan-wrap .add-file {position:absolute;right:0;top:3px}
+.plan-label {padding:6px 28px 6px 0;color:var(--accent);font-weight:600}
+.lecture-row {display:flex;align-items:baseline;gap:4px}
+.lecture-row button {flex:1;min-width:0}
 .sources summary {list-style:none}
 .sources summary::-webkit-details-marker {display:none}
 .sources hr {border:0;border-top:1px solid var(--border);margin:20px 0 10px}
@@ -954,7 +945,8 @@ dialog button:last-child {background:var(--accent);color:white}
 #modeList { max-height:min(65dvh,440px); overflow:auto; }
 .topbar:has(.account-bar) {flex-wrap:wrap;height:auto}
 dialog {background:var(--surface);color:var(--text)}
-.main-workspace>.home-link {position:fixed;bottom:max(14px,env(safe-area-inset-bottom));left:14px;z-index:5;display:grid;place-items:center;width:40px;height:40px;padding:0;background:var(--surface);border-radius:50%}
+.ribbon-start {display:flex;align-items:center;gap:6px}
+.ribbon-start .home-link {display:grid;place-items:center;flex:none;width:36px;height:36px;max-width:none;padding:0;background:var(--surface);border-radius:50%}
 #modeList {width:min(340px,calc(100vw - 20px));max-height:none;overflow:visible}
 @media(max-height:630px){#modeList {position:fixed;inset:0;margin:auto}#modeList button {padding:5px 8px}}
 @media(max-height:450px){#modeList small {display:none}}
@@ -984,6 +976,46 @@ dialog {background:var(--surface);color:var(--text)}
 .message-row.assistant {justify-content:flex-start}
 .message-row .message-body {flex:0 1 auto;width:fit-content;max-width:92%;padding:11px 15px;background:var(--surface);border:1px solid var(--border);border-radius:3px 16px 16px 16px;overflow-wrap:anywhere}
 .message-row.user .message-body {max-width:82%;background:var(--accent-light);border-color:transparent;border-radius:16px 3px 16px 16px}
+.message-row.user .message-body { position: relative; }
+.message-actions {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 2;
+    display: flex;
+    gap: 2px;
+    padding-top: 3px;
+    opacity: 0;
+    pointer-events: none;
+}
+.message-row.actions-visible .message-actions,
+.message-actions:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) {
+    .message-row.user .message-body:hover .message-actions { opacity: 1; pointer-events: auto; }
+}
+.message-actions button {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+.message-actions svg { width: 16px; height: 16px; }
+.message-actions button:is(:hover,:focus-visible) { background: var(--accent-light); color: var(--accent); }
+@media (any-pointer: coarse) {
+    .message-row.user .markdown-content { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    .message-actions button { width: 40px; height: 40px; }
+}
+.message-edit button { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 12px; }
+.message-edit { display: grid; gap: 8px; min-width: min(340px, 60vw); }
+.message-edit textarea { width: 100%; min-height: 75px; resize: vertical; padding: 8px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+.message-edit small { color: var(--text-secondary); }
+.message-edit div { display: flex; justify-content: flex-end; gap: 6px; }
 .reply-meta {margin-top:10px;color:var(--text-muted);font-size:11px;text-align:left}
 .message-body .markdown-content>:first-child {margin-top:0}
 .message-body .markdown-content>:last-child {margin-bottom:0}

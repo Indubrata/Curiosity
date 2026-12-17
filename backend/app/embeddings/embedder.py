@@ -40,9 +40,9 @@ def _embed_batch_with_retry(
         except genai_errors.APIError as error:
             if (
                 error.code in RETRYABLE_STATUS_CODES
-                and attempt < MAX_EMBED_RETRIES
+                and attempt < (2 if error.code == 429 else MAX_EMBED_RETRIES)
             ):
-                time.sleep(2 ** attempt)
+                time.sleep(60 if error.code == 429 else 2 ** attempt)
                 continue
             raise
         except (OSError, TimeoutError):

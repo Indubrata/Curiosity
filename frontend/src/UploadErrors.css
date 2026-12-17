@@ -1,0 +1,11 @@
+.upload-errors {margin:0 0 12px; padding:12px 14px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; min-width:0}
+.upload-errors-heading {display:flex; align-items:start; justify-content:space-between; gap:12px}
+.upload-errors .upload-errors-heading h2 {font-family:inherit; font-size:14px; font-weight:600; line-height:1.4; margin:0 0 10px}
+.upload-errors-heading button {border:0; background:transparent; color:var(--text); font-size:20px; line-height:1; padding:0 4px}
+.upload-errors-scroll {overflow:auto; max-height:260px}
+.upload-errors table {width:100%; border-collapse:collapse; text-align:left}
+.upload-errors th,.upload-errors td {padding:8px 10px; border-top:1px solid var(--border); vertical-align:top; overflow-wrap:anywhere}
+.upload-errors th {color:var(--text-secondary); font-size:12px}
+.upload-errors td:first-child {min-width:160px}
+.upload-errors code {color:var(--text); font-size:12px; white-space:nowrap}
+.upload-errors-scroll:focus-visible {outline:2px solid var(--accent); outline-offset:2px}

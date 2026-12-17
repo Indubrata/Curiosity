@@ -47,7 +47,11 @@ class AccountTests(unittest.TestCase):
         self.alice.cookies.set(auth.COOKIE, cookie)
         self.assertEqual(self.alice.get("/auth/me").status_code, 401)
         fresh = self.client()
-        self.assertEqual(fresh.post("/auth/login", json={"user_id":"alice", "password":"wrong-password"}).status_code, 401)
+        missing = fresh.post("/auth/login", json={"user_id":"missing", "password":"wrong-password"})
+        self.assertEqual(missing.json()["detail"], "REGISTRATION_NOT_FOUND")
+        wrong = fresh.post("/auth/login", json={"user_id":"alice", "password":"wrong-password"})
+        self.assertEqual(wrong.status_code, 401)
+        self.assertEqual(wrong.json()["detail"], "INCORRECT_PASSWORD")
         response = fresh.post("/auth/login", json={"user_id":"ALICE", "password":"correct-password"})
         self.assertEqual(response.status_code, 200)
         self.assertIn("HttpOnly", response.headers["set-cookie"])
@@ -87,6 +91,42 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(self.alice.get("/workspace").json()["sessions"], private)
         self.assertEqual(self.client().get("/workspace").status_code, 401)
         self.assertEqual(self.alice.put("/workspace/sessions", json={"value":[]}, headers={"X-User-ID":"bob"}).status_code, 401)
+
+    def test_course_plan_lectures_and_replacement(self):
+        import pymupdf
+        url = "/course-plans/" + str(uuid4())
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            page.insert_text((35, 50), "Assessment L1-L10")
+            invalid = pdf.tobytes()
+            page.insert_text((30, 90), "L No")
+            page.insert_text((200, 90), "Topics")
+            for y in range(100, 301, 40):
+                page.draw_line((65, y), (480, y))
+            for y, number, topic in [(115, "0", "Orientation"), (155, "1", "Graph\ntheory"),
+                                     (195, "T1", "Practice"), (235, "2", "T2-Exercises"),
+                                     (275, "3", "Tutorial")]:
+                page.insert_text((30, y), number)
+                page.insert_text((75, y), topic)
+                page.insert_text((500, y), "CO1")
+            page = pdf.new_page()
+            for y in (50, 90, 130, 170, 210):
+                page.draw_line((65, y), (480, y))
+            page.insert_text((30, 65), "4\n(T3)")
+            page.insert_text((75, 65), "Practice")
+            page.insert_text((30, 105), "L5")
+            page.insert_text((75, 105), "Graph theory")
+            page.insert_text((30, 145), "Self Directed Learning")
+            page.insert_text((30, 185), "1")
+            page.insert_text((75, 185), "Extra reading")
+            valid = pdf.tobytes()
+        response = self.alice.put(url, files={"file": ("plan.pdf", valid)})
+        expected = ["L1 · Graph theory", "L5 · Graph theory"]
+        self.assertEqual(response.json()["lines"], expected)
+        self.assertEqual(self.bob.get(url + "/lectures").status_code, 404)
+        self.assertEqual(self.alice.put(url, files={"file": ("bad.pdf", invalid)}).status_code, 422)
+        self.assertEqual(self.alice.get(url).content, valid)
+        self.assertEqual(self.alice.get(url + "/lectures").json()["lines"], expected)
 
     def test_plan_progress_and_csrf(self):
         key = str(uuid4())

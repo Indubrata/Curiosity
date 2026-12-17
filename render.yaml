@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: rag-slcm
+    name: curiosity
     runtime: python
     branch: Indubrata
     rootDir: backend
@@ -14,4 +14,8 @@ services:
       - key: ALLOWED_ORIGINS
         value: https://slcm.freedev.app
       - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SMTP_APP_PASSWORD
         sync: false

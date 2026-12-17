@@ -11,6 +11,20 @@ api.interceptors.response.use(response => response, error => {
     if(api.defaults.headers.common["X-User-ID"] && error.response?.status === 401 && !["/auth/login", "/auth/register"].includes(error.config?.url)) {
         window.dispatchEvent(new Event("session-ended"));
     }
+    const detail = error.response?.data?.detail;
+    if (error.response && !error.config?.url?.startsWith("/auth/")) {
+        let message;
+        if (typeof detail === "string" && /(?:RESOURCE_EXHAUSTED|rate.?limit|quota|429)/i.test(detail)) {
+            message = "EMBEDDING_RATE_LIMIT: The study service is busy. Please try again in a minute.";
+        } else if (typeof detail === "string" && /^[A-Z_]+: /.test(detail)) {
+            message = detail;
+        } else if (error.response.status >= 500) {
+            message = "SERVER_ERROR: Something went wrong. Please try again.";
+        } else {
+            message = `REQUEST_ERROR: ${typeof detail === "string" && detail.length < 160 ? detail : "We could not complete your request."}`;
+        }
+        error.response.data = { ...error.response.data, detail: message };
+    }
     return Promise.reject(error);
 });
 

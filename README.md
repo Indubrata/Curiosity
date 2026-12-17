@@ -1,51 +1,36 @@
-# RAG-SLCM
+# Curiosity
 
-An AI-powered study assistant that uses Retrieval-Augmented Generation (RAG) to answer questions based on uploaded academic materials.
+Curiosity is a study workspace that turns course material into grounded conversations and practice. Upload your sources, ask questions, and follow references back to the relevant pages.
 
 ## Features
 
-- Upload and process PDF lecture materials.
-- Generate embeddings and store document chunks using ChromaDB.
-- Ask questions grounded in uploaded documents.
-- Retrieve relevant passages using semantic search.
-- Generate answers with source references.
-- Manage uploaded documents and filter queries by selected documents.
+- Organize PDF, Word, and PowerPoint material by subject.
+- Ask questions with answers grounded in retrieved passages.
+- Study with quizzes, flashcards, revision sheets, concept maps, and other modes.
+- Track course-plan lectures and revisit flashcards.
+- Create a private account with email verification and password recovery.
 
-## Tech Stack
+## Technology
 
-**Frontend:** React, Vite, Axios
+The frontend uses React and Vite. The FastAPI backend extracts and chunks documents, uses Gemini embeddings and ChromaDB for retrieval, and generates answers with Groq.
 
-**Backend:** Python, FastAPI
+## Local development
 
-**AI & RAG:** Google Gemini API, Gemini Embeddings, ChromaDB
-
-**PDF Processing:** PyMuPDF
-
-## Setup
-
-### Backend
+Use Python and Node.js, then install the backend dependencies and configure the environment.
 
 ```bash
 cd backend
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+cp .env.example .env
 ```
 
-Create a `.env` file in the `backend/` directory:
-
-```env
-GEMINI_API_KEY=your_api_key_here
-GEMINI_GENERATION_MODEL=gemini-3.1-flash-lite
-```
-
-Start the backend:
+Set `GEMINI_API_KEY` and `GROQ_API_KEY` in `backend/.env`. To send verification codes, set `SMTP_APP_PASSWORD` to a Google app password for the configured sender. Never commit credentials.
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-### Frontend
-
-In a separate terminal:
+In another terminal, install and start the frontend.
 
 ```bash
 cd frontend
@@ -53,45 +38,20 @@ npm install
 npm run dev
 ```
 
-The frontend runs at `http://localhost:5173` and the backend at `http://localhost:8000`.
+Open `http://localhost:5173`. Vite forwards `/api` requests to the local backend at port 8000.
 
-## Project Status
+## Deployment and data
 
-Currently under development. More study and assessment features are planned.
-## Accounts and private workspaces
+`render.yaml` describes the backend service. Set its API keys, `SMTP_APP_PASSWORD`, `COOKIE_SECURE`, and `ALLOWED_ORIGINS` in the hosting environment. The InfinityFree configuration in `deploy/infinityfree` forwards same-origin `/api` requests to the backend. Build the frontend with `npm run build` and deploy its `dist` contents together with those proxy files.
 
-Create an account on the login screen (unique, case-insensitive ID; password of
-10–128 characters). Accounts, salted scrypt password hashes, expiring sessions,
-resource ownership, and saved chats/workspace settings are stored in
-`backend/accounts.sqlite3`. PDFs and embeddings remain in their existing storage,
-with access authorized against the account database on every resource request.
-Back up all three stores together. Never expose the uploads or database folders
-as public static files.
+Accounts, sessions, workspace data, uploads, and the Chroma index require persistent storage. Configure `SLCM_DATA_DIR` on a persistent volume and back up the stores together. An ephemeral host can lose this data on restart or redeployment. Existing accounts created with registration numbers require a separate migration to email-based login.
 
-Previously uploaded PDFs/course plans and browser-only chats have no verified
-owner and are not automatically assigned to new accounts. Existing data is kept,
-but users must re-upload their PDFs after signing in. Old browser storage is no
-longer loaded or used for new chats.
-
-The frontend uses `/api` on its own origin; Vite proxies this to port 8000 during
-development. In deployment, configure the web server to proxy `/api/*` to the
-backend with `/api` removed. Serve over HTTPS and set `COOKIE_SECURE=true` in the
-backend environment. Set `ALLOWED_ORIGINS` to your exact frontend origin(s), comma
-separated. `AUTH_DB_PATH` can override the SQLite file location. Restart the
-backend and Vite after updating configuration. Login/register are limited to 20
-attempts per client address per five minutes; configure trusted proxy handling
-appropriately when deployed behind a reverse proxy.
-
-Sessions expire after seven days and are revoked on logout. Every browser write
-request includes `X-Requested-With: RAG-SLCM` for CSRF protection. Resource IDs and
-client-supplied user IDs never grant access. Saved chats are read and written only
-under the server-authenticated account. Concurrent tabs use last-save-wins for
-each workspace field.
-
-Run the isolated regression suites from `backend`:
+## Verification
 
 ```bash
-python -m unittest discover -s tests -p 'test_auth.py' -v
-python -m unittest discover -s tests -p 'test_upload_endpoint.py' -v
-python -m unittest discover -s tests -p 'test_study.py' -v
+cd frontend
+npm run lint
+npm run build
 ```
+
+Backend tests are in `backend/tests` and can be run with Python's unittest discovery.

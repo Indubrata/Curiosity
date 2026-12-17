@@ -7,3 +7,4 @@ chromadb
 pymupdf
 langchain-text-splitters
 lxml
+httpx

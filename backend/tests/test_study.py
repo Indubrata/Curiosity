@@ -12,7 +12,7 @@ class StudyTests(unittest.TestCase):
         response = SimpleNamespace(text=json.dumps(dict(sufficient=True, items=[
             dict(front="Sky colour?", back="Blue", source=1, quote=quote)])))
         with patch.object(generator, "retrieve_chunks", return_value=[chunk]), patch.object(
-            generator.client.models, "generate_content", return_value=response
+            generator, "groq_completion", return_value=response.text
         ):
             return generator.study("Sky", ["abc"], "Flashcards", "Beginner", [])
 
@@ -22,7 +22,19 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["cite"], "S1")
 
     def test_invented_quote(self):
-        self.assertTrue(self.generate("sky is green")["insufficient"])
+        with self.assertRaises(ValueError):
+            self.generate("sky is green")
+
+    def test_invalid_item_does_not_discard_supported_items(self):
+        chunk = dict(text="A linked list has connected nodes.", metadata=dict(document_id="abc", source="lists.pdf", page=4))
+        response = json.dumps(dict(sufficient=True, items=[
+            dict(front="Definition", back="Connected nodes", source=1, quote="linked list has connected nodes"),
+            dict(front="Unsupported", back="Wrong", source=1, quote="not in the passage"),
+        ]))
+        with patch.object(generator, "retrieve_chunks", return_value=[chunk]), patch.object(generator, "groq_completion", return_value=response):
+            result = generator.study("Explain linked lists", ["abc"], "Tutor", "Intermediate", [])
+        self.assertEqual(len(result["items"]), 1)
+        self.assertEqual(result["sources"][0]["page"], 4)
 
     def test_reader_and_modes(self):
         from app import main, auth
