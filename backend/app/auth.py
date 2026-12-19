@@ -9,6 +9,8 @@ import secrets
 import sqlite3
 import time
 import smtplib
+import logging
+import httpx
 from email.message import EmailMessage
 from contextlib import contextmanager, closing
 
@@ -17,6 +19,7 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+logger = logging.getLogger(__name__)
 
 DB_PATH = Path(os.environ.get("AUTH_DB_PATH", Path(os.getenv("SLCM_DATA_DIR", Path(__file__).resolve().parents[1])) / "accounts.sqlite3"))
 COOKIE = "rag_session"
@@ -108,6 +111,32 @@ def email_address(value):
     return value
 
 def send_otp(email, code):
+    api_key = os.environ.get("BREVO_API_KEY")
+    if api_key:
+        sender = os.environ.get("BREVO_SENDER_EMAIL", "").strip()
+        if not sender:
+            logger.error("Verification email sender is not configured")
+            raise HTTPException(503, "Email delivery is not configured.")
+        try:
+            response = httpx.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={"api-key": api_key, "accept": "application/json"},
+                json={
+                    "sender": {"name": "Curiosity", "email": sender},
+                    "to": [{"email": email}],
+                    "subject": "Your Curiosity verification code",
+                    "textContent": f"Your verification code is {code}. It expires in 10 minutes. Do not share it.",
+                },
+                timeout=15.0,
+            )
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            logger.error("Verification email provider rejected request (HTTP %s)", exc.response.status_code)
+            raise HTTPException(503, "Unable to send the verification code. Please try again.") from None
+        except httpx.RequestError:
+            logger.error("Verification email provider could not be reached")
+            raise HTTPException(503, "Unable to send the verification code. Please try again.") from None
+        return
     password = os.environ.get("SMTP_APP_PASSWORD")
     if not password:
         raise HTTPException(503, "Email delivery is not configured.")
