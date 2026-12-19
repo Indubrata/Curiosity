@@ -12,7 +12,9 @@ services:
       - key: COOKIE_SECURE
         value: "true"
       - key: ALLOWED_ORIGINS
-        value: https://slcm.freedev.app
+        value: https://slcm.freedev.app,https://localhost
+      - key: ANDROID_ALLOWED_ORIGIN
+        value: https://localhost
       - key: GEMINI_API_KEY
         sync: false
       - key: GROQ_API_KEY

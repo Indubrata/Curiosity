@@ -1,0 +1,5 @@
+.android-document {display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden}
+.android-document[hidden] {display:none}
+.android-document-controls {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px}
+.android-document-scroll {flex:1;min-height:0;overflow:auto;text-align:center;background:var(--bg)}
+.android-document canvas {display:block;margin:0 auto;background:white}

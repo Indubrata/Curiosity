@@ -181,12 +181,22 @@ def limit_auth(request):
         db.execute("INSERT INTO attempts VALUES (?,?)", (client, now))
 
 
+def session_cookie_options(request):
+    secure = os.environ.get("COOKIE_SECURE", "false").lower() == "true"
+    android_origin = os.environ.get("ANDROID_ALLOWED_ORIGIN")
+    android_request = bool(android_origin and request.headers.get("origin") == android_origin)
+    if android_request and not secure:
+        raise HTTPException(503, "Android sign-in requires secure cookies.")
+    return {"httponly": True, "secure": secure, "samesite": "none" if android_request else "strict"}
+
+
 def issue_session(db, user, request, response):
+    options = session_cookie_options(request)
     previous = request.cookies.get(COOKIE, "")
     db.execute("DELETE FROM sessions WHERE token=? OR expires<=?", (hashlib.sha256(previous.encode()).hexdigest(), time.time()))
     token = secrets.token_urlsafe(32)
     db.execute("INSERT INTO sessions VALUES (?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), user, time.time()+TTL))
-    response.set_cookie(COOKIE, token, httponly=True, secure=os.environ.get("COOKIE_SECURE", "false").lower()=="true", samesite="strict", max_age=TTL)
+    response.set_cookie(COOKIE, token, max_age=TTL, **options)
     return {"user_id": user}
 
 
@@ -253,9 +263,10 @@ def update_profile(body: Profile, user=Depends(current_user)):
 
 @router.post("/auth/logout")
 def logout(request: Request, response: Response):
+    options = session_cookie_options(request)
     with database() as db:
         db.execute("DELETE FROM sessions WHERE token=?", (hashlib.sha256(request.cookies.get(COOKIE, "").encode()).hexdigest(),))
-    response.delete_cookie(COOKIE)
+    response.delete_cookie(COOKIE, **options)
     return {"ok": True}
 
 

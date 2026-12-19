@@ -65,3 +65,9 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 backend/accounts.sqlite3*
+
+# Android release credentials and local SDK
+*.jks
+*.keystore
+.android-signing/
+.android-sdk/

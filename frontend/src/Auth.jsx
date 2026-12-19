@@ -72,10 +72,10 @@ export default function Auth() {
         const {data: user} = await api.get("/auth/me");
         if (user.name) setLoading("desk");
         api.defaults.headers.common["X-User-ID"] = user.user_id;
-        const {data: saved} = await api.get("/workspace");
+        const {data: saved} = await api.get("/workspace", {timeout: 20000});
         // Earlier versions left the default subject implicit, even for populated accounts.
         if (!saved.subjects && (saved.sessions?.length || Object.keys(saved.planFiles || {}).length ||
-            Object.keys(saved.plans || {}).length || saved.reviews?.length || (await api.get("/documents")).data.documents.length)) {
+            Object.keys(saved.plans || {}).length || saved.reviews?.length || (await api.get("/documents", {timeout: 20000})).data.documents.length)) {
             saved.subjects = ["General"];
         }
         if (saved.sessions?.some(chat => !chat.title)) {

@@ -1,10 +1,24 @@
 
 import axios from "axios";
+import { Capacitor } from "@capacitor/core";
+
+// A packaged Android app has no same-origin /api reverse proxy.
+const apiBase = Capacitor.isNativePlatform()
+    ? (import.meta.env.VITE_ANDROID_API_URL || "https://rag-slcm-3az8.onrender.com")
+    : "/api";
 
 export const api = axios.create({
-    baseURL: "/api",
+    baseURL: apiBase,
     withCredentials: true,
     headers: {"X-Requested-With": "RAG-SLCM"},
+});
+
+export const AUTH_TIMEOUT_MS = 90000;
+// Authentication must eventually return control to the user if the server
+// cannot be reached. Uploads and study requests keep their existing limits.
+api.interceptors.request.use(config => {
+    if (config.url?.startsWith("/auth/") && !config.timeout) config.timeout = AUTH_TIMEOUT_MS;
+    return config;
 });
 
 api.interceptors.response.use(response => response, error => {

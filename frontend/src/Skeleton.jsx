@@ -1,5 +1,8 @@
-import {useState} from "react";
+import {lazy, Suspense, useState} from "react";
+import {Capacitor} from "@capacitor/core";
 import "./Skeleton.css";
+
+const AndroidDocument = lazy(() => import("./AndroidDocument.jsx"));
 
 export function Skeleton({label, widths = ["100%", "88%", "62%"], className = ""}) {
     return <div className={"skeleton " + className} role="status" aria-label={label}>
@@ -10,6 +13,7 @@ export function Skeleton({label, widths = ["100%", "88%", "62%"], className = ""
 export function AccountSkeleton({register, profile}) {
     const fields = profile ? 1 : register ? 4 : 2;
     return <div className="auth-card" role="status" aria-label={profile ? "Saving your name" : register ? "Creating account" : "Loading account"}>
+        {!profile && <p>Connecting to the study service. Starting it can take a minute.</p>}
         {!profile && <div className="auth-heading"><span>Curiosity</span><i className="placeholder avatar"/></div>}
         <div className="placeholder heading"/>
         {!profile && <div className="placeholder description"/>}
@@ -45,6 +49,7 @@ export function DeskSkeleton() {
 
 export function DocumentFrame({active, title, src}) {
     const [loaded, setLoaded] = useState(false);
+    if (Capacitor.isNativePlatform()) return <Suspense fallback={<p role="status">Loading document…</p>}><AndroidDocument key={src} active={active} title={title} src={src}/></Suspense>;
     return <>
         {active && !loaded && <Skeleton className="paper" label={"Loading " + title}
             widths={["56%", "92%", "100%", "95%", "72%", "100%", "89%", "97%", "50%"]}/>}
