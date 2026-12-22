@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Curiosity</string>
+    <string name="title_activity_main">Curiosity</string>
+    <string name="package_name">com.github.indubrata.curiosity</string>
+    <string name="custom_url_scheme">com.github.indubrata.curiosity</string>
+</resources>

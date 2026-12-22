@@ -1,0 +1,5 @@
+Curiosity is a study workspace for your course materials. Organize documents by subject, ask questions, and explore responses with references to the source passages.
+
+Upload PDF, Word, or PowerPoint files and use study modes including quizzes, flashcards, revision sheets, and mock exams. Track course-plan progress and return to recent conversations.
+
+An account and internet connection are required. Curiosity uses a hosted backend; material used for AI features may be sent to external embedding and language-model providers. Check important responses against your original sources.

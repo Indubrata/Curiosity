@@ -75,3 +75,7 @@ Curiosity uses a language model as part of its pipeline; it is a focused applica
 | Rendering and networking | React Markdown, remark-gfm, Axios, HTTPX | Formatted responses and API communication |
 
 The generation model is configurable. Document text and questions used in the AI pipeline are sent to the configured external embedding and generation providers.
+
+## License
+
+Curiosity is available under the [MIT License](LICENSE). Third-party components and assets retain their respective licenses.

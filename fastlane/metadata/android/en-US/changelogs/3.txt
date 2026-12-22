@@ -1,0 +1,1 @@
+Initial Android test release with account creation, sign-in, and access to the Curiosity study workspace.
